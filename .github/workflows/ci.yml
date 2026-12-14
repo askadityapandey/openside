@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/validate-utf8-calendar-folding]
   pull_request:
 
 concurrency:
@@ -22,6 +22,9 @@ jobs:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 10.27.0
@@ -31,6 +34,17 @@ jobs:
           cache: pnpm
           cache-dependency-path: core/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - name: Verify Unicode calendar regressions fail on the original code
+        run: |
+          git show 079008f:core/src/lib/ics.ts > src/lib/ics.ts
+          set +e
+          pnpm exec tsx --test --test-reporter=tap src/lib/ics.test.ts > "$RUNNER_TEMP/ics-baseline.log" 2>&1
+          result=$?
+          set -e
+          cat "$RUNNER_TEMP/ics-baseline.log"
+          test "$result" -ne 0
+          grep -q '# fail 5' "$RUNNER_TEMP/ics-baseline.log"
+          git restore src/lib/ics.ts
       - run: pnpm exec tsx --test src/lib/ics.test.ts
       - run: pnpm db:generate
       - run: pnpm lint
